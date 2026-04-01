@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>{{user}}人设生成器</title>
+  <style>
+    :root{--b:#000;--w:#fff;--g:#f5f5f5;--line:1px solid #000;}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,"Helvetica Neue",Arial,sans-serif;background:#fff;color:#000;letter-spacing:.02em}
+    .wrap{max-width:980px;margin:0 auto;padding:42px 18px 72px}
+    .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+    h1{margin:0;font-size:30px}
+    .block{border:var(--line);padding:16px;margin-bottom:14px}
+    .gray{background:var(--g)}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    button,input,select,textarea{font:inherit;border:var(--line);border-radius:0;outline:none;background:#fff;color:#000}
+    button{height:38px;padding:0 14px;background:#000;color:#fff;cursor:pointer}
+    button:hover{background:#fff;color:#000}
+    button:active{transform:translate(1px,1px)}
+    input,select{height:38px;padding:0 10px}
+    textarea{width:100%;min-height:300px;padding:12px;line-height:1.72;resize:vertical}
+    .small{font-size:12px}
+    .tip{font-size:12px}
+    .result{white-space:pre-wrap;line-height:1.8;min-height:150px}
+    .history-item{border:var(--line);padding:10px;margin-bottom:8px;cursor:pointer}
+    .history-item:hover{background:var(--g)}
+    .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+    .chip{border:var(--line);padding:4px 8px;font-size:12px;cursor:pointer}
+    .chip:hover{background:#000;color:#fff}
+
+    .modal{position:fixed;inset:0;background:rgba(0,0,0,.15);display:none;align-items:center;justify-content:center;padding:14px}
+    .modal.show{display:flex}
+    .panel{width:min(720px,100%);background:#fff;border:var(--line);padding:16px}
+    .panel h2{margin:0 0 12px;text-align:center}
+    .field{margin-bottom:10px}
+    .field label{display:block;font-weight:600;margin-bottom:6px}
+    .field input,.field select{width:100%;background:#f7f7f7}
+    .model-row{display:flex;gap:8px}
+    .model-row select,.model-row input{flex:1}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="top">
+      <h1>{{user}}人设生成器</h1>
+      <button id="btnOpenSettings">API设置</button>
+    </div>
+
+    <section class="block">
+      <div class="row">
+        <button id="btnRandom">随机生成</button>
+        <button id="btnGenerate">按模板生成</button>
+        <button id="btnCopy">复制结果</button>
+        <span class="tip" id="tip"></span>
+      </div>
+      <div class="small" style="margin-top:8px;">无登录。每个人填写自己的API，仅保存在自己浏览器。</div>
+    </section>
+
+    <section class="block gray">
+      <div style="font-weight:600;margin-bottom:6px;">关键词（可选，逗号分隔）</div>
+      <input id="keywordsInput" style="width:100%" placeholder="例如：冷感, 通勤, 克制, 慢热">
+      <div id="chips" class="chips"></div>
+    </section>
+
+    <section class="block">
+      <div style="font-weight:600;margin-bottom:6px;">人设模板（可编辑）</div>
+      <textarea id="templateInput"></textarea>
+    </section>
+
+    <section class="block gray">
+      <div style="font-weight:600;margin-bottom:6px;">生成结果（纯文字）</div>
+      <div id="result" class="result">（结果将在这里显示）</div>
+    </section>
+
+    <section class="block">
+      <div style="font-weight:600;margin-bottom:6px;">历史记录（本地）</div>
+      <div id="historyList"></div>
+    </section>
+  </main>
+
+  <div class="modal" id="modal">
+    <div class="panel">
+      <h2>API设置</h2>
+
+      <div class="field">
+        <label>后端地址</label>
+        <input id="backendUrl" placeholder="留空默认同域；本地填 http://127.0.0.1:8000">
+      </div>
+
+      <div class="field">
+        <label>API地址</label>
+        <input id="apiBaseUrl" placeholder="https://gcli.ggchan.dev 或 https://xxx/v1">
+      </div>
+
+      <div class="field">
+        <label>API密钥</label>
+        <input id="apiKey" type="password" placeholder="你的API Key">
+      </div>
+
+      <div class="field">
+        <label>模型</label>
+        <div class="model-row">
+          <select id="modelSelect"><option value="">请拉取模型或手填</option></select>
+          <button id="btnPullModels" type="button">拉取模型</button>
+        </div>
+        <input id="modelManual" placeholder="手填模型名（可选）例如 gemini-2.5-pro" style="margin-top:8px;">
+      </div>
+
+      <div class="field">
+        <label>温度参数 (<span id="tempVal">0.75</span>)</label>
+        <input id="tempRange" type="range" min="0" max="2" step="0.01" value="0.75">
+      </div>
+
+      <div class="row">
+        <button id="btnSaveSettings">保存设置</button>
+        <button id="btnCloseSettings" type="button">关闭</button>
+        <span class="tip" id="settingsTip"></span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_TEMPLATE = `user_name:
+  Chinese name:
+  Nickname:
+  age:
+  gender:
+  height:
+  identity:
+    -
+  background_story:
+    童年(0-12岁):
+    少年(13-18岁):
+    青年(19-35岁):
+    中年(35-至今):
+    现状:
+  social_status:
+    -
+  appearance:
+    hair:
+    eyes:
+    skin:
+    face_style:
+    build:
+      -
+  attire:
+    business_formal:
+    business_casual:
+    casual_wear:
+    home_wear:
+  archetype:
+  personality:
+    core_traits:
+      - : ""
+    romantic_traits:
+      - : ""
+  lifestyle_behaviors:
+    -
+    -
+  work_behaviors:
+    -
+  emotional_behaviors:
+    angry:
+    happy:
+  goals:
+    -
+  weakness:
+    -
+  likes:
+    -
+  dislikes:
+    -
+  skills:
+    - 工作: ["",""]
+    - 生活: ["",""]
+    - 爱好: ["",""]
+  NSFW_information:
+    Sex_related traits:
+      experiences:
+      sexual_orientation:
+      sexual_role:
+      sexual_habits:
+        -
+    Kinks:
+    Limits:`;
+
+    const QUICK_KEYWORDS = ["理性","克制","慢热","专一","边界感强","通勤极简","清冷感","执行力高","文档强迫症","结果导向"];
+
+    const LS_CFG = "persona_cfg_v3";
+    const LS_DRAFT = "persona_draft_v3";
+    const LS_HISTORY = "persona_history_v3";
+
+    const tip = document.getElementById("tip");
+    const resultEl = document.getElementById("result");
+    const templateInput = document.getElementById("templateInput");
+    const keywordsInput = document.getElementById("keywordsInput");
+    const historyList = document.getElementById("historyList");
+
+    const modal = document.getElementById("modal");
+    const btnOpenSettings = document.getElementById("btnOpenSettings");
+    const btnCloseSettings = document.getElementById("btnCloseSettings");
+    const settingsTip = document.getElementById("settingsTip");
+
+    const backendUrl = document.getElementById("backendUrl");
+    const apiBaseUrl = document.getElementById("apiBaseUrl");
+    const apiKey = document.getElementById("apiKey");
+    const modelSelect = document.getElementById("modelSelect");
+    const modelManual = document.getElementById("modelManual");
+    const tempRange = document.getElementById("tempRange");
+    const tempVal = document.getElementById("tempVal");
+    const btnPullModels = document.getElementById("btnPullModels");
+    const btnSaveSettings = document.getElementById("btnSaveSettings");
+
+    const btnRandom = document.getElementById("btnRandom");
+    const btnGenerate = document.getElementById("btnGenerate");
+    const btnCopy = document.getElementById("btnCopy");
+
+    let currentText = "";
+
+    function setTip(msg){ tip.textContent = msg || ""; if(msg) setTimeout(()=>{ if(tip.textContent===msg) tip.textContent=""; },1500); }
+    function setSettingsTip(msg){ settingsTip.textContent = msg || ""; if(msg) setTimeout(()=>{ if(settingsTip.textContent===msg) settingsTip.textContent=""; },1800); }
+
+    function getCfg(){
+      try { return JSON.parse(localStorage.getItem(LS_CFG) || "{}"); } catch { return {}; }
+    }
+    function saveCfg(cfg){ localStorage.setItem(LS_CFG, JSON.stringify(cfg)); }
+
+    function getBackend(){
+      const cfg = getCfg();
+      const v = (backendUrl.value || cfg.backend_url || "").trim();
+      if(v) return v.replace(/\/+$/,'');
+      if(location.protocol.startsWith("http")) return location.origin;
+      return "http://127.0.0.1:8000";
+    }
+
+    async function apiPost(path, body){
+      const url = getBackend() + path;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify(body || {})
+      });
+      const data = await res.json().catch(()=>({}));
+      if(!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+      return data;
+    }
+
+    function parseKeywords(){
+      return (keywordsInput.value||"").split(/[，,]/).map(s=>s.trim()).filter(Boolean);
+    }
+
+    function renderHistory(){
+      const list = JSON.parse(localStorage.getItem(LS_HISTORY) || "[]");
+      if(!list.length){ historyList.innerHTML = `<div class="history-item">（暂无历史）</div>`; return; }
+      historyList.innerHTML = list.map((it,i)=>`
+        <div class="history-item" data-i="${i}">
+          <div class="small">${it.time} · ${it.mode}</div>
+          <div class="small">${(it.text||"").slice(0,100).replace(/\n/g," ")}</div>
+        </div>
+      `).join("");
+      [...historyList.querySelectorAll(".history-item")].forEach(el=>{
+        el.onclick = () => {
+          const idx = Number(el.dataset.i);
+          const item = JSON.parse(localStorage.getItem(LS_HISTORY) || "[]")[idx];
+          if(!item) return;
+          currentText = item.text || "";
+          resultEl.textContent = currentText;
+          if(item.template) templateInput.value = item.template;
+        };
+      });
+    }
+
+    function pushHistory(mode, text){
+      const list = JSON.parse(localStorage.getItem(LS_HISTORY) || "[]");
+      list.unshift({mode, text, template: templateInput.value, time: new Date().toLocaleString()});
+      if(list.length > 50) list.length = 50;
+      localStorage.setItem(LS_HISTORY, JSON.stringify(list));
+      renderHistory();
+    }
+
+    function loadDraft(){
+      const d = localStorage.getItem(LS_DRAFT);
+      templateInput.value = d && d.trim() ? d : DEFAULT_TEMPLATE;
+    }
+    function saveDraft(){ localStorage.setItem(LS_DRAFT, templateInput.value || ""); }
+
+    async function doGenerate(mode){
+      const cfg = getCfg();
+      const model = (modelManual.value || cfg.model || "").trim();
+
+      if(!cfg.base_url || !cfg.api_key || !model){
+        setTip("请先 API设置：地址/密钥/模型");
+        return;
+      }
+
+      try{
+        setTip("生成中...");
+        const data = await apiPost("/api/persona/generate", {
+          base_url: cfg.base_url,
+          api_key: cfg.api_key,
+          model: model,
+          temperature: Number(cfg.temperature ?? 0.75),
+          mode: mode,
+          template_text: templateInput.value || "",
+          keywords: parseKeywords()
+        });
+        currentText = data.text || "";
+        resultEl.textContent = currentText || "（空）";
+        pushHistory(mode, currentText);
+        setTip("完成");
+      }catch(e){
+        resultEl.textContent = "生成失败：\n" + e.message;
+        setTip("失败");
+      }
+    }
+
+    btnRandom.onclick = ()=>doGenerate("random");
+    btnGenerate.onclick = ()=>doGenerate("custom");
+    btnCopy.onclick = async ()=>{
+      if(!currentText){ setTip("没有可复制内容"); return; }
+      try{ await navigator.clipboard.writeText(currentText); setTip("已复制"); }catch{ setTip("复制失败"); }
+    };
+
+    btnOpenSettings.onclick = ()=>{
+      const cfg = getCfg();
+      backendUrl.value = cfg.backend_url || "";
+      apiBaseUrl.value = cfg.base_url || "";
+      apiKey.value = cfg.api_key || "";
+      tempRange.value = cfg.temperature ?? 0.75;
+      tempVal.textContent = Number(tempRange.value).toFixed(2);
+
+      modelSelect.innerHTML = `<option value="${cfg.model||""}">${cfg.model||"请拉取模型或手填"}</option>`;
+      modelManual.value = cfg.model || "";
+      modal.classList.add("show");
+    };
+    btnCloseSettings.onclick = ()=> modal.classList.remove("show");
+
+    tempRange.oninput = ()=> tempVal.textContent = Number(tempRange.value).toFixed(2);
+
+    btnPullModels.onclick = async ()=>{
+      try{
+        setSettingsTip("拉取中...");
+        const data = await apiPost("/api/models/pull", {
+          base_url: apiBaseUrl.value.trim(),
+          api_key: apiKey.value.trim()
+        });
+        const models = data.models || [];
+        modelSelect.innerHTML = "";
+        if(!models.length){
+          modelSelect.innerHTML = `<option value="">未拉到模型（可手填）</option>`;
+        }else{
+          models.forEach(m=>{
+            const o = document.createElement("option");
+            o.value = m; o.textContent = m;
+            modelSelect.appendChild(o);
+          });
+          modelManual.value = models[0];
+        }
+        setSettingsTip("完成");
+      }catch(e){
+        setSettingsTip("拉取失败，可手填模型");
+      }
+    };
+
+    modelSelect.onchange = ()=> { modelManual.value = modelSelect.value || ""; };
+
+    btnSaveSettings.onclick = ()=>{
+      const cfg = {
+        backend_url: (backendUrl.value || "").trim(),
+        base_url: (apiBaseUrl.value || "").trim(),
+        api_key: (apiKey.value || "").trim(),
+        model: (modelManual.value || modelSelect.value || "").trim(),
+        temperature: Number(tempRange.value || 0.75),
+      };
+      saveCfg(cfg);
+      setSettingsTip("已保存（仅你的浏览器）");
+    };
+
+    // init
+    loadDraft();
+    renderHistory();
+    document.getElementById("chips").innerHTML = QUICK_KEYWORDS.map(k=>`<span class="chip">${k}</span>`).join("");
+    [...document.querySelectorAll(".chip")].forEach(el=>{
+      el.onclick = ()=>{
+        const v = el.textContent;
+        const arr = parseKeywords();
+        if(!arr.includes(v)) arr.push(v);
+        keywordsInput.value = arr.join(", ");
+      };
+    });
+    templateInput.addEventListener("input", saveDraft);
+    window.addEventListener("beforeunload", saveDraft);
+  </script>
+</body>
+</html>
